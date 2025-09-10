@@ -1,23 +1,24 @@
-use std::{
-    any::TypeId,
-    borrow::Borrow,
-    cell::{Ref, RefCell},
-    collections::{HashMap, HashSet},
-    ops::Deref,
-};
-
-use dumpster::{unsync::Gc, Collectable};
-
 use crate::{
     dialect::{
         builtin::{BuiltinDialect, ModuleOp, StringAttr},
         AttributeKind, Dialect, OperationKind,
     },
     ir::{
-        Accessor, Attribute, Block, Context, OpaqueAttr, OpaqueOperation, OperandPosition, Operation, Region,
-        RewritePattern, Rewriter, Value, ValueOwner,
+        Accessor, Attribute, Block, Context, OpaqueAttr, OpaqueOperation, OperandPosition,
+        Operation, Region, RewritePattern, Rewriter, Value, ValueOwner,
     },
     utils::bitbox::BitBox,
+};
+use ariadne::{Report, ReportKind, Source};
+use dumpster::{unsync::Gc, Collectable};
+use dumpster::{unsync::Gc, Collectable};
+use std::hash::{Hash, Hasher};
+use std::{
+    any::TypeId,
+    borrow::Borrow,
+    cell::{Ref, RefCell},
+    collections::{HashMap, HashSet},
+    ops::Deref,
 };
 
 use super::{
@@ -111,7 +112,11 @@ impl Context for GcContext {
         }
     }
 
-    fn apply_pattern<P: RewritePattern<Self>>(&self, program: &mut GcProgram, pattern: &P) -> PatternResult {
+    fn apply_pattern<P: RewritePattern<Self>>(
+        &self,
+        program: &mut GcProgram,
+        pattern: &P,
+    ) -> PatternResult {
         pattern.match_and_rewrite(GcAccessor {
             ctx: self.clone(),
             root: program.op.clone(),
@@ -198,7 +203,11 @@ impl Accessor<'_, GcContext> for GcAccessor {
         GcRewriter { ctx: self.ctx }
     }
 
-    fn apply_pattern<P: RewritePattern<GcContext>>(&mut self, pattern: &P, operation: GcOperationRef) -> PatternResult {
+    fn apply_pattern<P: RewritePattern<GcContext>>(
+        &mut self,
+        pattern: &P,
+        operation: GcOperationRef,
+    ) -> PatternResult {
         pattern.match_and_rewrite(Self {
             ctx: self.ctx.clone(),
             root: operation,
@@ -243,7 +252,9 @@ impl<'rewrite> Rewriter<'rewrite, GcContext> for GcRewriter {
     }
 
     fn get_string_attr(&self, data: &[u8]) -> GcAttributeRef {
-        self.create_attribute::<StringAttr>(OpaqueAttributeData::Bits(BitBox::from_bytes(data).expect("TODO")))
+        self.create_attribute::<StringAttr>(OpaqueAttributeData::Bits(
+            BitBox::from_bytes(data).expect("TODO"),
+        ))
     }
 
     fn replace_op(&self, op: GcOperationRef, with: GcOperationRef) {
@@ -352,7 +363,10 @@ impl<'rewrite> Rewriter<'rewrite, GcContext> for GcRewriter {
                     })
                 })
                 .collect(),
-            attributes: attributes.iter().map(|(k, v)| (k.to_string(), v.clone())).collect(),
+            attributes: attributes
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.clone()))
+                .collect(),
             successors: successors.into(),
             regions: regions.into(),
         });
@@ -381,14 +395,20 @@ impl<'rewrite> Rewriter<'rewrite, GcContext> for GcRewriter {
             data: match data {
                 OpaqueAttributeData::Bits(bits) => GcAttributeData::Bits(bits),
                 OpaqueAttributeData::Array(array) => GcAttributeData::Array(array.to_owned()),
-                OpaqueAttributeData::Dictionary(dict) => {
-                    GcAttributeData::Dictionary(dict.iter().map(|(k, v)| (k.to_string(), v.clone())).collect())
-                }
+                OpaqueAttributeData::Dictionary(dict) => GcAttributeData::Dictionary(
+                    dict.iter()
+                        .map(|(k, v)| (k.to_string(), v.clone()))
+                        .collect(),
+                ),
             },
         })
     }
 
-    fn create_block(&self, arguments: &[GcAttributeRef], operations: &[GcOperationRef]) -> GcBlockRef {
+    fn create_block(
+        &self,
+        arguments: &[GcAttributeRef],
+        operations: &[GcOperationRef],
+    ) -> GcBlockRef {
         assert!(operations.iter().all(|x| x.valid()));
 
         if let Some(first) = operations.first() {
@@ -401,7 +421,10 @@ impl<'rewrite> Rewriter<'rewrite, GcContext> for GcRewriter {
 
         {
             use itertools::Itertools;
-            operations.iter().tuple_windows().for_each(|(x, y)| link_ops(x, y));
+            operations
+                .iter()
+                .tuple_windows()
+                .for_each(|(x, y)| link_ops(x, y));
         }
 
         let block = GcBlockRef::new(GcBlock {
@@ -449,17 +472,32 @@ impl<'rewrite> Rewriter<'rewrite, GcContext> for GcRewriter {
         }
     }
 
-    fn set_operand(&self, op: GcOperationRef, operand_pos: super::OperandPosition, operand: GcValueRef) {
+    fn set_operand(
+        &self,
+        op: GcOperationRef,
+        operand_pos: super::OperandPosition,
+        operand: GcValueRef,
+    ) {
         assert!(op.get().operands.len() > operand_pos);
         op.get_mut().operands[operand_pos] = operand;
     }
 
-    fn set_successor(&self, op: GcOperationRef, successor_pos: super::SuccessorPosition, successor: GcBlockRef) {
+    fn set_successor(
+        &self,
+        op: GcOperationRef,
+        successor_pos: super::SuccessorPosition,
+        successor: GcBlockRef,
+    ) {
         assert!(op.get().successors.len() > successor_pos);
         op.get_mut().successors[successor_pos] = successor;
     }
 
-    fn set_region(&self, op: GcOperationRef, region_pos: super::RegionPosition, region: GcRegionRef) {
+    fn set_region(
+        &self,
+        op: GcOperationRef,
+        region_pos: super::RegionPosition,
+        region: GcRegionRef,
+    ) {
         assert!(op.get().regions.len() > region_pos);
         op.get_mut().regions[region_pos] = region;
     }
@@ -495,8 +533,25 @@ impl GcOperation {
     }
 }
 
+macro_rules! impl_ptr_eq {
+    ($name:ident) => {
+        impl PartialEq for $name {
+            fn eq(&self, other: &Self) -> bool {
+                self.0.as_ptr().eq(&other.0.as_ptr())
+            }
+        }
+        impl Eq for $name {}
+        impl Hash for $name {
+            fn hash<H: Hasher>(&self, state: &mut H) {
+                self.0.as_ptr().hash(state);
+            }
+        }
+    };
+}
+
 #[derive(Collectable, Clone)]
 pub struct GcOperationRef(Gc<RefCell<GcOperation>>);
+impl_ptr_eq!(GcOperationRef);
 
 impl GcOperationRef {
     fn new(val: GcOperation) -> Self {
@@ -530,7 +585,15 @@ impl<'rewrite, 'a> Operation<'rewrite, 'a, GcContext> for GcOperationRef {
     }
 
     fn get_parent_op(&self) -> Option<GcOperationRef> {
-        self.get().parent.as_ref()?.get().parent.as_ref()?.get().parent.clone()
+        self.get()
+            .parent
+            .as_ref()?
+            .get()
+            .parent
+            .as_ref()?
+            .get()
+            .parent
+            .clone()
     }
 
     fn get_parent_region(&self) -> Option<GcRegionRef> {
@@ -553,11 +616,24 @@ impl<'rewrite, 'a> Operation<'rewrite, 'a, GcContext> for GcOperationRef {
         self.clone()
     }
 
+    fn get_attribute(&self, name: &str) -> Option<<GcContext as Context>::Attribute<'rewrite, 'a>> {
+        self.get().attributes.get(name).cloned()
+    }
+
+    fn get_attributes(
+        &self,
+    ) -> impl Iterator<Item = (String, <GcContext as Context>::Attribute<'rewrite, 'a>)> {
+        AttributeIterator::new(self.clone())
+    }
+
     fn get_num_regions(&self) -> super::RegionPosition {
         self.get().regions.len()
     }
 
-    fn get_region(&self, region: super::RegionPosition) -> Option<<GcContext as Context>::Region<'rewrite, 'a>> {
+    fn get_region(
+        &self,
+        region: super::RegionPosition,
+    ) -> Option<<GcContext as Context>::Region<'rewrite, 'a>> {
         self.get().regions.get(region).cloned()
     }
 
@@ -565,7 +641,10 @@ impl<'rewrite, 'a> Operation<'rewrite, 'a, GcContext> for GcOperationRef {
         self.get().operands.len()
     }
 
-    fn get_operand(&self, operand: OperandPosition) -> Option<<GcContext as Context>::Value<'rewrite, 'a>> {
+    fn get_operand(
+        &self,
+        operand: OperandPosition,
+    ) -> Option<<GcContext as Context>::Value<'rewrite, 'a>> {
         self.get().operands.get(operand).cloned()
     }
 
@@ -573,7 +652,10 @@ impl<'rewrite, 'a> Operation<'rewrite, 'a, GcContext> for GcOperationRef {
         self.get().results.len()
     }
 
-    fn get_result(&self, result: super::ResultPosition) -> Option<<GcContext as Context>::Value<'rewrite, 'a>> {
+    fn get_result(
+        &self,
+        result: super::ResultPosition,
+    ) -> Option<<GcContext as Context>::Value<'rewrite, 'a>> {
         self.get().results.get(result).cloned()
     }
 
@@ -581,7 +663,10 @@ impl<'rewrite, 'a> Operation<'rewrite, 'a, GcContext> for GcOperationRef {
         self.get().successors.len()
     }
 
-    fn get_successor(&self, successor: super::RegionPosition) -> Option<<GcContext as Context>::Block<'rewrite, 'a>> {
+    fn get_successor(
+        &self,
+        successor: super::RegionPosition,
+    ) -> Option<<GcContext as Context>::Block<'rewrite, 'a>> {
         self.get().successors.get(successor).cloned()
     }
 }
@@ -592,6 +677,35 @@ impl<'rewrite> OpaqueOperation<'rewrite, GcContext> for GcOperationRef {
         _: &'a <GcContext as Context>::Accessor<'rewrite>,
     ) -> <GcContext as Context>::Operation<'rewrite, 'a> {
         self.clone()
+    }
+}
+
+struct AttributeIterator {
+    keys: <Vec<String> as IntoIterator>::IntoIter,
+    op: GcOperationRef,
+}
+
+impl AttributeIterator {
+    fn new(op: GcOperationRef) -> Self {
+        let keys: Vec<String> = {
+            let op = op.get();
+            op.attributes.keys().cloned().collect()
+        };
+        Self {
+            keys: keys.into_iter(),
+            op,
+        }
+    }
+}
+
+impl Iterator for AttributeIterator {
+    type Item = (String, GcAttributeRef);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.keys.next().map(|k| {
+            let v = self.op.get().attributes.get(&k).unwrap().clone();
+            (k, v)
+        })
     }
 }
 
@@ -660,9 +774,15 @@ impl<'rewrite, 'a> Attribute<'rewrite, 'a, GcContext> for GcAttributeRef {
         }
 
         match &self.get().data {
-            GcAttributeData::Bits(_) => AttributeData::Bits(GcAttrData(force_extract_bits(self.get()))),
-            GcAttributeData::Array(_) => AttributeData::Array(GcAttrData(force_extract_array(self.get()))),
-            GcAttributeData::Dictionary(_) => AttributeData::Dictionary(GcAttrData(force_extract_dict(self.get()))),
+            GcAttributeData::Bits(_) => {
+                AttributeData::Bits(GcAttrData(force_extract_bits(self.get())))
+            }
+            GcAttributeData::Array(_) => {
+                AttributeData::Array(GcAttrData(force_extract_array(self.get())))
+            }
+            GcAttributeData::Dictionary(_) => {
+                AttributeData::Dictionary(GcAttrData(force_extract_dict(self.get())))
+            }
         }
     }
 
@@ -830,6 +950,7 @@ impl GcValue {
 
 #[derive(Collectable, Clone)]
 pub struct GcValueRef(Gc<RefCell<GcValue>>);
+impl_ptr_eq!(GcValueRef);
 
 impl GcValueRef {
     fn new(val: GcValue) -> Self {
@@ -856,6 +977,14 @@ impl GcValueRef {
 impl Value<'_, '_, GcContext> for GcValueRef {
     fn opaque(&self) -> GcValueRef {
         self.clone()
+    }
+
+    fn get_owner(&self) -> ValueOwner<'rewrite, 'a, GcContext> {
+        match &(*self.0).borrow().owner {
+            ValueOwner::Placeholder => ValueOwner::Placeholder,
+            ValueOwner::BlockArgument(block) => ValueOwner::BlockArgument(block.clone()),
+            ValueOwner::Operation(op) => ValueOwner::Operation(op.clone()),
+        }
     }
 }
 

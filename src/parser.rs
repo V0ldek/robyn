@@ -1,4 +1,3 @@
-
 use lexer::{Lexer, LexerError, LexicalSpan, Punctuation, Token, TokenKind};
 
 use crate::{
@@ -187,8 +186,9 @@ impl<'rewriter, 'parsing, 'src, C: Context> Parser<'rewriter, 'parsing, 'src, C>
     }
 
     pub fn parse_punctuation(&mut self, punctuation: Punctuation) -> ParseResult<()> {
-        self.parse_opt_punctuation(punctuation)
-            .and_then(|x| x.ok_or_else(|| self.diagnostic_here(format!("expected '{}'", punctuation.as_str()))))
+        self.parse_opt_punctuation(punctuation).and_then(|x| {
+            x.ok_or_else(|| self.diagnostic_here(format!("expected '{}'", punctuation.as_str())))
+        })
     }
 
     pub fn parse_opt_punctuation(&mut self, punctuation: Punctuation) -> ParseResult<Option<()>> {
@@ -204,7 +204,10 @@ impl<'rewriter, 'parsing, 'src, C: Context> Parser<'rewriter, 'parsing, 'src, C>
     }
 
     /// Parses a sequence of elements accepted by the provided parser, until None or an error is returned.
-    pub fn parse_many<T>(&mut self, f: impl Fn(&mut Self) -> ParseResult<Option<T>>) -> ParseResult<Vec<T>> {
+    pub fn parse_many<T>(
+        &mut self,
+        f: impl Fn(&mut Self) -> ParseResult<Option<T>>,
+    ) -> ParseResult<Vec<T>> {
         let mut result = Vec::new();
         while let Some(x) = f(self)? {
             result.push(x);
