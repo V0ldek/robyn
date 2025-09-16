@@ -19,6 +19,10 @@ impl Dialect for BuiltinDialect {
 
         ctx.register_attribute::<StringAttr>();
     }
+
+    fn name() -> &'static str {
+        "builtin"
+    }
 }
 
 //============================================================================//
@@ -32,6 +36,10 @@ impl OperationKind for ModuleOp {
 
     fn valid_access<C: Context>(op: C::Operation<'_, '_>) -> bool {
         op.isa::<ModuleOp>() && op.get_region(0).and_then(|r| r.get_block(0)).is_some()
+    }
+
+    fn name() -> &'static str {
+        "builtin.module"
     }
 }
 
@@ -65,6 +73,10 @@ declare_attr!(StringAttr, StringAttrAccess, StringAttrOpaque);
 impl AttributeKind for StringAttr {
     attr_defaults!(BuiltinDialect, StringAttrAccess, StringAttrOpaque);
 
+    fn name() -> &'static str {
+        "string"
+    }
+
     fn valid_access<C: Context>(attr: C::Attribute<'_, '_>) -> bool {
         attr.isa::<StringAttr>()
             && match attr.data() {
@@ -90,5 +102,63 @@ impl<'a, C: Context + 'a> StringAttrAccess<'_, 'a, C> {
             unreachable!("verified")
         };
         bits.map_ref(|x| x.as_bytes().expect("verified"))
+    }
+}
+
+declare_attr!(TypeAttr, TypeAttrAccess, TypeAttrOpaque);
+
+impl AttributeKind for TypeAttr {
+    attr_defaults!(BuiltinDialect, TypeAttrAccess, TypeAttrOpaque);
+
+    fn name() -> &'static str {
+        "type"
+    }
+
+    fn valid_access<C: Context>(attr: C::Attribute<'_, '_>) -> bool {
+        attr.isa::<TypeAttr>()
+            && match attr.data() {
+                AttributeData::Array(arr) => arr.len() == 1,
+                _ => false,
+            }
+    }
+}
+
+impl TypeAttr {
+    pub fn create<'rewrite, C: Context>(
+        rewriter: &C::Rewriter<'rewrite>,
+        r#type: C::OpaqueAttr<'rewrite>,
+    ) -> C::OpaqueAttr<'rewrite> {
+        rewriter.create_attribute::<TypeAttr>(OpaqueAttributeData::Array(&[r#type]))
+    }
+}
+
+impl<'rewrite, 'a, C: Context + 'a> TypeAttrAccess<'rewrite, 'a, C> {
+    pub fn get_type(&self) -> C::Attribute<'rewrite, 'a> {
+        let AttributeData::Array(arr) = self.as_ref().data() else {
+            unreachable!("verified")
+        };
+        arr[0].clone()
+    }
+}
+
+declare_attr!(UnitAttr, UnitAttrAccess, UnitAttrOpaque);
+
+impl AttributeKind for UnitAttr {
+    attr_defaults!(BuiltinDialect, UnitAttrAccess, UnitAttrOpaque);
+
+    fn name() -> &'static str {
+        "unit"
+    }
+
+    fn valid_access<C: Context>(attr: C::Attribute<'_, '_>) -> bool {
+        attr.isa::<UnitAttr>()
+    }
+}
+
+impl UnitAttr {
+    pub fn create<'rewrite, C: Context>(
+        rewriter: &C::Rewriter<'rewrite>,
+    ) -> C::OpaqueAttr<'rewrite> {
+        rewriter.create_attribute::<UnitAttr>(OpaqueAttributeData::Unit)
     }
 }

@@ -9,8 +9,6 @@ use crate::{
     },
     utils::bitbox::BitBox,
 };
-use ariadne::{Report, ReportKind, Source};
-use dumpster::{unsync::Gc, Collectable};
 use dumpster::{unsync::Gc, Collectable};
 use std::hash::{Hash, Hasher};
 use std::{
@@ -92,6 +90,7 @@ impl Context for GcContext {
         self.get_mut().op_kinds.insert(
             TypeId::of::<O>(),
             Gc::new(GcOpKindVtable {
+                name: O::name(),
                 operation: TypeId::of::<O>(),
             }),
         );
@@ -101,6 +100,7 @@ impl Context for GcContext {
         self.get_mut().attr_kinds.insert(
             TypeId::of::<A>(),
             Gc::new(GcAttrKindVtable {
+                name: A::name(),
                 attr: TypeId::of::<A>(),
             }),
         );
@@ -393,6 +393,7 @@ impl<'rewrite> Rewriter<'rewrite, GcContext> for GcRewriter {
                 .expect("already checked")
                 .clone(),
             data: match data {
+                OpaqueAttributeData::Unit => GcAttributeData::Unit,
                 OpaqueAttributeData::Bits(bits) => GcAttributeData::Bits(bits),
                 OpaqueAttributeData::Array(array) => GcAttributeData::Array(array.to_owned()),
                 OpaqueAttributeData::Dictionary(dict) => GcAttributeData::Dictionary(
@@ -576,6 +577,10 @@ impl GcOperationRef {
 }
 
 impl<'rewrite, 'a> Operation<'rewrite, 'a, GcContext> for GcOperationRef {
+    fn name(&self) -> &'static str {
+        self.get().kind.name
+    }
+
     fn isa<K: OperationKind>(&self) -> bool {
         self.get().kind.operation == TypeId::of::<K>()
     }
@@ -711,6 +716,7 @@ impl Iterator for AttributeIterator {
 
 #[derive(Collectable)]
 enum GcAttributeData {
+    Unit,
     Bits(BitBox),
     Array(Vec<GcAttributeRef>),
     Dictionary(HashMap<String, GcAttributeRef>),
@@ -774,6 +780,7 @@ impl<'rewrite, 'a> Attribute<'rewrite, 'a, GcContext> for GcAttributeRef {
         }
 
         match &self.get().data {
+            GcAttributeData::Unit => AttributeData::Unit,
             GcAttributeData::Bits(_) => {
                 AttributeData::Bits(GcAttrData(force_extract_bits(self.get())))
             }
@@ -974,7 +981,7 @@ impl GcValueRef {
     }
 }
 
-impl Value<'_, '_, GcContext> for GcValueRef {
+impl<'rewrite, 'a> Value<'rewrite, 'a, GcContext> for GcValueRef {
     fn opaque(&self) -> GcValueRef {
         self.clone()
     }
@@ -986,6 +993,10 @@ impl Value<'_, '_, GcContext> for GcValueRef {
             ValueOwner::Operation(op) => ValueOwner::Operation(op.clone()),
         }
     }
+
+    fn get_type(&self) -> GcAttributeRef {
+        self.get().r#type.clone()
+    }
 }
 
 //============================================================================//
@@ -994,12 +1005,16 @@ impl Value<'_, '_, GcContext> for GcValueRef {
 
 #[derive(Collectable, Debug)]
 pub struct GcOpKindVtable {
+    /// Operation name.
+    name: &'static str,
     /// Type ID of the associated OperationKind.
     operation: TypeId,
 }
 
 #[derive(Collectable, Debug)]
 pub struct GcAttrKindVtable {
+    /// Attribute name.
+    name: &'static str,
     /// Type ID of the associated AttributeKind.
     attr: TypeId,
 }

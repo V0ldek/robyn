@@ -1,4 +1,4 @@
-use crate::ir::{Context, Operation, Value, ValueOwner};
+use crate::ir::{Attribute, AttributeData, Context, Operation, Value, ValueOwner};
 use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 use std::fmt::{Arguments, Display, Formatter, Result, Write};
@@ -8,7 +8,7 @@ pub struct OpAsmPrinter<'rewrite, 'a, C: Context, W> {
     value_tracker: ValueTracker<'rewrite, 'a, C>,
 }
 
-struct ValueTracker<'rewrite, 'a, C: Context> {
+struct ValueTracker<'rewrite, 'a, C: Context + 'rewrite> {
     next_op_id: usize,
     next_arg_id: usize,
     id_by_owner: HashMap<C::Value<'rewrite, 'a>, PrintableValueId>,
@@ -19,6 +19,16 @@ enum PrintableValueId {
     Placeholder,
     Arg(usize),
     Op(usize),
+}
+
+impl Display for PrintableValueId {
+    fn fmt(&self, f: &mut Formatter<'_>) -> Result {
+        match self {
+            Self::Placeholder => write!(f, "UNKNOWN_SSA_VALUE"),
+            Self::Arg(i) => write!(f, "%arg{i}"),
+            Self::Op(i) => write!(f, "%{i}"),
+        }
+    }
 }
 
 impl<'rewrite, 'a, C: Context> ValueTracker<'rewrite, 'a, C> {
@@ -52,7 +62,7 @@ impl<'rewrite, 'a, C: Context> ValueTracker<'rewrite, 'a, C> {
     }
 }
 
-impl<'rewrite, 'a, C: Context, W: Write> OpAsmPrinter<'rewrite, 'a, C, W> {
+impl<'rewrite, 'a, C: Context + 'rewrite, W: Write> OpAsmPrinter<'rewrite, 'a, C, W> {
     pub fn new(writer: W) -> Self {
         Self {
             writer,
@@ -64,10 +74,15 @@ impl<'rewrite, 'a, C: Context, W: Write> OpAsmPrinter<'rewrite, 'a, C, W> {
         if op.get_num_results() > 0 {
             self.print_comma_sep(op.get_results(), |this, v| this.write_value(v))?;
         }
-        write!(self.writer, "\"op.name\"")?;
+        write!(self.writer, "\"{}\"", op.name())?;
         self.write_operands(op.get_operands())?;
         write!(self.writer, " ")?;
         self.write_attributes(op.get_attributes())?;
+        write!(self.writer, " : ")?;
+        self.write_functional_type(
+            op.get_operands().map(|o| o.get_type()),
+            op.get_results().map(|r| r.get_type()),
+        )?;
 
         Ok(())
     }
@@ -99,102 +114,70 @@ impl<'rewrite, 'a, C: Context, W: Write> OpAsmPrinter<'rewrite, 'a, C, W> {
 
     pub(crate) fn write_attributes<'c>(
         &mut self,
-        mut attrs: Attributes<impl Iterator<Item = NamedAttribute<'c>>>,
-    ) {
-        match attrs.iter.next() {
-            None => (),
-            Some(first) => {
-                self.writer.push_str(" {");
-                write_attr(&mut self.writer, first);
-                while let Some(next) = attrs.iter.next() {
-                    let _ = write!(self.writer, ", ");
-                    write_attr(&mut self.writer, next);
-                }
-                self.writer.push('}');
-            }
-        }
+        attrs: impl Iterator<Item = (String, C::Attribute<'rewrite, 'a>)>,
+    ) -> Result {
+        write!(self.writer, "{{")?;
+        self.print_comma_sep(attrs, |this, a| this.write_attribute_and_key(&a.0, a.1))?;
+        write!(self.writer, "}}")
+    }
 
-        fn write_attr(buffer: &mut String, attr: NamedAttribute<'_>) {
-            if attr.value().is_unit() {
-                let _ = write!(
-                    buffer,
-                    "{}",
-                    KeywordOrString(attr.name().as_string_ref().as_bytes())
-                );
-            } else {
-                let _ = write!(
-                    buffer,
-                    "{} = {}",
-                    KeywordOrString(attr.name().as_string_ref().as_bytes()),
-                    attr.value()
-                );
-            }
+    pub(crate) fn write_attribute_and_key(
+        &mut self,
+        key: &str,
+        attribute: C::Attribute<'rewrite, 'a>,
+    ) -> Result {
+        write!(self.writer, "{}", KeywordOrString(key.as_bytes()))?;
+        if !matches!(attribute.data(), AttributeData::Unit) {
+            write!(self.writer, " = ")?;
+            self.write_attribute(attribute)
+        } else {
+            Ok(())
         }
     }
 
-    pub(crate) fn write_functional_type<'c>(
+    pub(crate) fn write_attribute(&mut self, attribute: C::Attribute<'rewrite, 'a>) -> Result {
+        todo!()
+    }
+
+    pub(crate) fn write_attribute_data(
         &mut self,
-        mut ty: FunctionalType<impl Iterator<Item = Type<'c>>, impl Iterator<Item = Type<'c>>>,
-    ) {
-        self.writer.push('(');
-        match ty.0.next() {
-            None => (),
+        data: AttributeData<'_, 'rewrite, 'a, C>,
+    ) -> Result {
+        todo!()
+    }
+
+    pub(crate) fn write_functional_type(
+        &mut self,
+        operand_types: impl Iterator<Item = C::Attribute<'rewrite, 'a>>,
+        mut result_types: impl Iterator<Item = C::Attribute<'rewrite, 'a>>,
+    ) -> Result {
+        write!(self.writer, "(")?;
+        self.print_comma_sep(operand_types, |this, t| this.write_attribute(t))?;
+        write!(self.writer, ") -> ")?;
+        match result_types.next() {
+            None => write!(self.writer, "()")?,
             Some(first) => {
-                let _ = write!(self.writer, "{}", first);
-                while let Some(next) = ty.0.next() {
-                    let _ = write!(self.writer, ", {}", next);
-                }
-            }
-        }
-        self.writer.push_str(") -> ");
-        match ty.1.next() {
-            None => self.writer.push_str("()"),
-            Some(first) => {
-                let mut next = ty.1.next();
+                let mut next = result_types.next();
                 let wrapped = next.is_some();
                 if wrapped {
-                    self.writer.push('(');
+                    write!(self.writer, "(")?;
                 }
-                let _ = write!(self.writer, "{}", first);
+                self.write_attribute(first)?;
                 while let Some(t) = next {
-                    let _ = write!(self.writer, ", {}", t);
-                    next = ty.1.next();
+                    self.write_attribute(t)?;
+                    next = result_types.next();
                 }
                 if wrapped {
-                    self.writer.push(')');
+                    write!(self.writer, ")")?;
                 }
             }
-        }
+        };
+        Ok(())
     }
 
     pub(crate) fn write_value(&mut self, value: C::Value<'rewrite, 'a>) -> Result {
         let id = self.value_tracker.get_id(value);
-        write!(self.writer, "{id}")?;
-    }
-}
-
-pub struct Attributes<I> {
-    iter: I,
-}
-
-pub struct FunctionalType<O, R>(pub O, pub R);
-
-pub struct Operands<I>(pub I);
-
-impl<'c, I> Attributes<I>
-where
-    I: Iterator<Item = NamedAttribute<'c>>,
-{
-    pub fn all(iter: I) -> Self {
-        Attributes { iter }
-    }
-
-    pub fn except(
-        iter: I,
-        names: &[Identifier<'c>],
-    ) -> Attributes<impl Iterator<Item = NamedAttribute<'c>>> {
-        let filtered = iter.filter(|a| names.iter().any(|n| a.name() == *n));
-        Attributes { iter: filtered }
+        write!(self.writer, "{id}")
     }
 }
 

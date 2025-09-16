@@ -17,3 +17,6 @@ itertools = { optional = true, version = "0.13.0" }
 thiserror = "1.0.61"
 bytemuck = { version = "1.16.0", features = ["must_cast"] }
 ariadne = "0.4.1"
+
+[[example]]
+name = "toy"

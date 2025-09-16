@@ -4,6 +4,9 @@ pub mod builtin;
 
 pub trait Dialect {
     fn register(ctx: &mut impl Context);
+    
+    /// Dialect name.
+    fn name() -> &'static str;
 }
 
 pub trait OperationKind: 'static {
@@ -29,6 +32,9 @@ pub trait OperationKind: 'static {
     /// Returns true if the provided operation's structure is sufficiently valid
     /// to be accessed as this operation.
     fn valid_access<C: Context>(attr: C::Operation<'_, '_>) -> bool;
+
+    /// Operation name.
+    fn name() -> &'static str;
 }
 
 pub trait OperationKindAccess<'rewrite, 'a, C: Context, O: OperationKind + ?Sized> {
@@ -58,12 +64,15 @@ pub trait AttributeKind: 'static {
     /// Returns true if the provided attribute's structure is sufficiently valid
     /// to be accessed as this operation.
     fn valid_access<C: Context>(attr: C::Attribute<'_, '_>) -> bool;
+
+    fn name() -> &'static str;
 }
 
 pub trait AttributeKindAccess<'rewrite, 'a, C: Context, A: AttributeKind + ?Sized> {
     fn opaque(&self) -> A::Opaque<'rewrite, C>;
 }
 
+#[macro_export]
 macro_rules! declare_operation {
     ($name:ident, $access:ident, $opaque:ident) => {
         pub struct $name;
@@ -94,6 +103,7 @@ macro_rules! declare_operation {
     };
 }
 
+#[macro_export]
 macro_rules! operation_defaults {
     ($dialect:ident, $access:ident, $opaque:ident) => {
         type Dialect = $dialect;
@@ -115,6 +125,7 @@ macro_rules! operation_defaults {
     };
 }
 
+#[macro_export]
 macro_rules! declare_attr {
     ($name:ident, $access:ident, $opaque:ident) => {
         pub struct $name;
@@ -146,6 +157,7 @@ macro_rules! declare_attr {
     };
 }
 
+#[macro_export]
 macro_rules! attr_defaults {
     ($dialect:ident, $access:ident, $opaque:ident) => {
         type Dialect = $dialect;
@@ -167,4 +179,4 @@ macro_rules! attr_defaults {
     };
 }
 
-pub(crate) use {attr_defaults, declare_attr, declare_operation, operation_defaults};
+pub use {attr_defaults, declare_attr, declare_operation, operation_defaults};

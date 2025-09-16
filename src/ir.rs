@@ -263,6 +263,7 @@ pub trait Rewriter<'rewrite, C: Context> {
 //============================================================================//
 
 pub trait Operation<'rewrite, 'a, C: Context + 'rewrite>: Clone + Eq + Hash {
+    fn name(&self) -> &'static str;
     fn isa<K: OperationKind>(&self) -> bool;
     fn dyn_cast<K: OperationKind>(&self) -> Option<K::Access<'rewrite, 'a, C>>;
 
@@ -314,12 +315,14 @@ where
     C::Attribute<'rewrite, 'a>: 'data,
     C::DictionaryData<'rewrite, 'a>: 'data,
 {
+    Unit,
     Bits(C::AttrData<'data, BitBox>),
     Array(C::AttrData<'data, [C::Attribute<'rewrite, 'a>]>),
     Dictionary(C::AttrData<'data, C::DictionaryData<'rewrite, 'a>>),
 }
 
 pub enum OpaqueAttributeData<'data, 'rewrite, C: 'rewrite + Context> {
+    Unit,
     Bits(BitBox),
     Array(&'data [C::OpaqueAttr<'rewrite>]),
     Dictionary(&'data [(&'data str, C::OpaqueAttr<'rewrite>)]),
@@ -344,6 +347,9 @@ pub trait Value<'rewrite, 'a, C: Context>: Clone + Eq + Hash {
     fn opaque(&self) -> C::OpaqueValue<'rewrite>;
 
     fn get_owner(&self) -> ValueOwner<'rewrite, 'a, C>;
+
+    // Should it return builtin TypeAttr always?
+    fn get_type(&self) -> C::Attribute<'rewrite, 'a>;
 }
 
 #[derive(Clone)]
